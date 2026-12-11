@@ -1,3 +1,5 @@
+import random
+import string
 from pathlib import Path
 
 import pytest
@@ -41,6 +43,16 @@ def test_splits_into_1000_char_chunks_with_150_overlap():
         overlap = max(k for k in range(0, 151) if a.endswith(b[:k]))
         assert 0 < overlap <= 150
         assert overlap >= 100  # 150 requested, trimmed only to a word boundary
+
+    # Without separators the splitter cannot snap to a boundary: exact 1000 / 150.
+    rng = random.Random(42)
+    unbroken = "".join(rng.choice(string.ascii_letters) for _ in range(2600))
+    chunks = [c.page_content for c in ingest.split_documents([Document(page_content=unbroken)])]
+
+    assert [len(c) for c in chunks[:-1]] == [1000] * (len(chunks) - 1)
+    for a, b in zip(chunks, chunks[1:]):
+        assert b[:150] == a[-150:]
+        assert b[:151] != a[-151:]
 
 
 def test_prints_number_of_chunks_stored(env, capsys):
