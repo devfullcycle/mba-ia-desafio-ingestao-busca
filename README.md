@@ -1,5 +1,159 @@
 # Ingestão e Busca Semântica com LangChain e Postgres
 
+## Como executar
+
+Este projeto lê o `document.pdf`, guarda os trechos do documento como vetores no PostgreSQL com pgVector e abre um chat no terminal que responde perguntas usando **apenas** o conteúdo do PDF. Perguntas fora do documento recebem a resposta "Não tenho informações necessárias para responder sua pergunta."
+
+### Pré-requisitos
+
+- **Python 3.12.** As versões fixadas no `requirements.txt` foram testadas no 3.12 e não instalam no 3.15. Confira com `python --version`.
+- **Docker Desktop** instalado e aberto (o banco roda em um container).
+- **Uma API Key da OpenAI com créditos.** A API é cobrada à parte da assinatura do ChatGPT. Para criar a chave: acesse [platform.openai.com](https://platform.openai.com), adicione créditos em *Settings → Billing* e gere a chave em *API keys → Create new secret key*. Ingerir o PDF e fazer algumas dezenas de perguntas custa poucos centavos de dólar.
+
+### 1. Clonar o repositório
+
+```
+git clone <url-do-seu-fork>
+cd mba-ia-desafio-ingestao-busca
+```
+
+### 2. Criar e ativar o ambiente virtual
+
+```
+python -m venv venv
+```
+
+Ative o ambiente:
+
+| Sistema | Comando |
+| --- | --- |
+| Windows (PowerShell) | `venv\Scripts\Activate.ps1` |
+| Windows (cmd) | `venv\Scripts\activate.bat` |
+| Windows (Git Bash) | `source venv/Scripts/activate` |
+| Linux / macOS | `source venv/bin/activate` |
+
+O terminal passa a mostrar `(venv)` no início da linha. Se o PowerShell bloquear o script de ativação, rode uma vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` e tente de novo.
+
+### 3. Instalar as dependências
+
+```
+pip install -r requirements.txt
+```
+
+### 4. Configurar as variáveis de ambiente
+
+Crie o arquivo `.env` a partir do modelo:
+
+```
+cp .env.example .env
+```
+
+(No PowerShell: `Copy-Item .env.example .env`.) O nome precisa ser exatamente `.env`: uma cópia feita pelo Explorador de Arquivos do Windows ganha o nome `.env - Copia.example`, que o programa não lê e que o Git não ignora.
+
+Abra o `.env` e preencha a sua chave em `OPENAI_API_KEY`. Os demais valores já funcionam com o banco do `docker-compose.yml`:
+
+| Variável | Valor padrão | Para que serve |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | (vazio, obrigatório) | Chave da API da OpenAI |
+| `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | Modelo que transforma texto em vetores |
+| `OPENAI_CHAT_MODEL` | `gpt-4o-mini` | Modelo que escreve as respostas |
+| `DATABASE_URL` | `postgresql+psycopg://postgres:postgres@localhost:5432/rag` | Conexão com o Postgres do Docker |
+| `PG_VECTOR_COLLECTION_NAME` | `document_chunks` | Nome da collection onde os vetores ficam |
+| `PDF_PATH` | `document.pdf` | PDF a ingerir (caminho relativo à raiz do projeto) |
+
+O `.env` está no `.gitignore`: a sua chave não vai para o repositório. Nunca a coloque no `.env.example`.
+
+### 5. Subir o banco de dados
+
+```
+docker compose up -d
+```
+
+Confira com `docker compose ps`: o serviço `postgres` deve aparecer como `healthy`. O serviço `bootstrap_vector_ext` cria a extensão `vector` e encerra sozinho, por isso aparece como `Exited (0)`.
+
+### 6. Ingerir o PDF
+
+```
+python src/ingest.py
+```
+
+Saída esperada:
+
+```
+Ingestão concluída: 67 chunks armazenados na collection 'document_chunks'.
+```
+
+O PDF é dividido em trechos de 1000 caracteres com sobreposição de 150. Cada execução apaga e recria a collection, então rodar de novo não duplica os trechos. Na primeira execução a biblioteca também imprime `Collection not found`: é só um aviso, não um erro.
+
+### 7. Conversar com o chat
+
+```
+python src/chat.py
+```
+
+Digite a pergunta depois de `PERGUNTA:` e tecle Enter:
+
+```
+Faça sua pergunta:
+PERGUNTA: Qual o faturamento da Empresa SuperTechIABrazil?
+RESPOSTA: O faturamento da Empresa SuperTechIABrazil é R$ 10.000.000,00.
+
+PERGUNTA: Quantos clientes temos em 2024?
+RESPOSTA: Não tenho informações necessárias para responder sua pergunta.
+```
+
+Para sair, digite `sair`, `exit` ou `quit`, ou pressione Ctrl+C. Uma linha vazia é ignorada.
+
+### Testes
+
+Os testes não chamam a API da OpenAI: usam embeddings e LLM falsos, então não têm custo.
+
+```
+pytest tests/unit
+```
+
+Os testes de integração usam o Postgres do Docker (passo 5) e criam uma collection própria, que apagam no final:
+
+```
+pytest tests/integration
+```
+
+Para rodar tudo de uma vez: `pytest`.
+
+### Solução de problemas
+
+| Sintoma | Causa e solução |
+| --- | --- |
+| `pip install` falha com `No matching distribution found` | Python diferente do 3.12. Apague a pasta `venv`, instale o Python 3.12 e refaça os passos 2 e 3. |
+| `Variável de ambiente obrigatória ausente: OPENAI_API_KEY` | O `.env` não existe na raiz do projeto, tem outro nome, ou a variável está vazia. Veja o passo 4. |
+| `Não foi possível iniciar o chat. Verifique os erros de inicialização.` | O banco não está no ar ou o `.env` está incompleto. Leia a linha `Erro de inicialização` acima dela, confira o Docker com `docker compose ps` e o `.env`. |
+| Erro de conexão em `localhost:5432` | O Docker Desktop está fechado ou o container não subiu. Abra o Docker Desktop e rode `docker compose up -d`. |
+| `Error code: 401` ou `429` da OpenAI | Chave inválida (401) ou sem créditos (429). Gere outra chave ou adicione créditos. |
+| Erro sobre a dimensão dos vetores após trocar `OPENAI_EMBEDDING_MODEL` | A collection foi criada com outro modelo. Rode `python src/ingest.py` de novo, que recria a collection, ou apague o volume do banco com `docker compose down -v` e refaça os passos 5 e 6. |
+| Acentos aparecem como `�` no Windows | O terminal não está em UTF-8. Rode `chcp 65001` no cmd, ou defina `PYTHONIOENCODING=utf-8`. |
+
+### Estrutura do projeto
+
+```
+├── docker-compose.yml        # Postgres 17 com pgVector
+├── requirements.txt          # Dependências (versões fixadas)
+├── .env.example              # Modelo das variáveis de ambiente
+├── pytest.ini                # Configuração dos testes
+├── document.pdf              # PDF ingerido
+├── src/
+│   ├── config.py             # Lê e valida as variáveis de ambiente
+│   ├── ingest.py             # Divide o PDF e grava os vetores no Postgres
+│   ├── search.py             # Busca os 10 trechos mais próximos e monta o prompt
+│   └── chat.py               # Chat no terminal
+└── tests/
+    ├── unit/                 # Sem banco e sem API
+    └── integration/          # Com o Postgres do Docker, sem API
+```
+
+---
+
+O enunciado original do desafio segue abaixo.
+
 ## Objetivo
 
 Você deve entregar um software capaz de:
@@ -153,59 +307,3 @@ python src/chat.py
 ## Entregável
 
 Repositório público no GitHub contendo todo o código-fonte e README com instruções claras de execução do projeto.
-
-## Como executar
-
-Pré-requisitos: Python 3.12 (as versões fixadas em `requirements.txt` não instalam no 3.15), Docker Desktop e uma API Key da OpenAI.
-
-1. Criar e ativar o ambiente virtual:
-
-```
-python -m venv venv
-source venv/bin/activate        # Linux/macOS
-venv\Scripts\activate           # Windows (PowerShell ou cmd)
-```
-
-2. Instalar as dependências:
-
-```
-pip install -r requirements.txt
-```
-
-3. Configurar as variáveis de ambiente:
-
-```
-cp .env.example .env
-```
-
-Preencha `OPENAI_API_KEY` no `.env`. Os demais valores já apontam para o banco do `docker-compose.yml`, para a collection `document_chunks` e para o `document.pdf` na raiz. `OPENAI_CHAT_MODEL` (padrão `gpt-4o-mini`) e `OPENAI_EMBEDDING_MODEL` (padrão `text-embedding-3-small`) podem ser trocados.
-
-4. Subir o banco de dados:
-
-```
-docker compose up -d
-```
-
-5. Ingerir o PDF (cada execução recria a collection, então rodar de novo não duplica os chunks):
-
-```
-python src/ingest.py
-```
-
-6. Conversar com o chat:
-
-```
-python src/chat.py
-```
-
-Digite a pergunta após `PERGUNTA:`. Para sair, digite `sair`, `exit` ou `quit`, ou pressione Ctrl+C.
-
-Se trocar o modelo de embeddings, a dimensão dos vetores muda: rode `python src/ingest.py` de novo (ele recria a collection) ou apague o volume do banco com `docker compose down -v`.
-
-### Testes
-
-```
-pytest tests/unit                 # sem banco e sem API
-docker compose up -d
-pytest tests/integration          # usa o Postgres do Docker com embeddings falsos, sem custo de API
-```
