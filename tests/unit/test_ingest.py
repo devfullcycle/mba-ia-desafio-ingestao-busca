@@ -1,3 +1,4 @@
+import os
 import random
 import string
 from pathlib import Path
@@ -87,3 +88,19 @@ def test_missing_env_exits_nonzero_naming_variable(env, capsys):
     assert exit_info.value.code != 0
     assert calls == []
     assert "OPENAI_API_KEY" in capsys.readouterr().err
+
+
+def test_empty_required_variable_exits_nonzero_naming_it(env, capsys):
+    required = ("OPENAI_API_KEY", "DATABASE_URL", "PG_VECTOR_COLLECTION_NAME", "PDF_PATH")
+    original = {name: os.environ[name] for name in required}
+    for name in required:
+        env.setenv(name, "")
+        calls = []
+
+        with pytest.raises(SystemExit) as exit_info:
+            ingest.ingest_pdf(store_factory=lambda settings: calls.append(settings))
+
+        assert exit_info.value.code != 0
+        assert calls == []
+        assert name in capsys.readouterr().err
+        env.setenv(name, original[name])
