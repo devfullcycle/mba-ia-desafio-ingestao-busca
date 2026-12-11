@@ -31,6 +31,9 @@ def main(chain_factory=search_prompt):
 
         try:
             answer = chain(question)
+        except KeyboardInterrupt:
+            print()
+            return 0
         except Exception as e:
             print(f"Erro ao responder a pergunta: {e}")
             continue

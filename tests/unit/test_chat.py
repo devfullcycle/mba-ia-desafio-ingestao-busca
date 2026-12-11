@@ -79,6 +79,12 @@ def test_exit_words_and_interrupts_exit_zero(monkeypatch, capsys):
     monkeypatch.setattr(builtins, "input", ctrl_c)
     assert chat.main(chain_factory=lambda: FakeChain()) == 0
 
+    def interrupted_while_answering(question):  # Ctrl+C while the LLM is answering
+        raise KeyboardInterrupt
+
+    code, _ = run(monkeypatch, capsys, "pergunta\n", interrupted_while_answering)
+    assert code == 0
+
 
 def test_empty_input_skips_chain(monkeypatch, capsys):
     chain = FakeChain()
