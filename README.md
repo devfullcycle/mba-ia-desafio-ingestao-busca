@@ -153,3 +153,59 @@ python src/chat.py
 ## Entregável
 
 Repositório público no GitHub contendo todo o código-fonte e README com instruções claras de execução do projeto.
+
+## Como executar
+
+Pré-requisitos: Python 3.12 (as versões fixadas em `requirements.txt` não instalam no 3.15), Docker Desktop e uma API Key da OpenAI.
+
+1. Criar e ativar o ambiente virtual:
+
+```
+python -m venv venv
+source venv/bin/activate        # Linux/macOS
+venv\Scripts\activate           # Windows (PowerShell ou cmd)
+```
+
+2. Instalar as dependências:
+
+```
+pip install -r requirements.txt
+```
+
+3. Configurar as variáveis de ambiente:
+
+```
+cp .env.example .env
+```
+
+Preencha `OPENAI_API_KEY` no `.env`. Os demais valores já apontam para o banco do `docker-compose.yml`, para a collection `document_chunks` e para o `document.pdf` na raiz. `OPENAI_CHAT_MODEL` (padrão `gpt-4o-mini`) e `OPENAI_EMBEDDING_MODEL` (padrão `text-embedding-3-small`) podem ser trocados.
+
+4. Subir o banco de dados:
+
+```
+docker compose up -d
+```
+
+5. Ingerir o PDF (cada execução recria a collection, então rodar de novo não duplica os chunks):
+
+```
+python src/ingest.py
+```
+
+6. Conversar com o chat:
+
+```
+python src/chat.py
+```
+
+Digite a pergunta após `PERGUNTA:`. Para sair, digite `sair`, `exit` ou `quit`, ou pressione Ctrl+C.
+
+Se trocar o modelo de embeddings, a dimensão dos vetores muda: rode `python src/ingest.py` de novo (ele recria a collection) ou apague o volume do banco com `docker compose down -v`.
+
+### Testes
+
+```
+pytest tests/unit                 # sem banco e sem API
+docker compose up -d
+pytest tests/integration          # usa o Postgres do Docker com embeddings falsos, sem custo de API
+```
