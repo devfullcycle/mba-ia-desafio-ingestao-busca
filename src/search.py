@@ -1,3 +1,12 @@
+from collections.abc import Callable
+
+from langchain_postgres import PGVector
+
+from config import collection_name, create_embeddings, create_llm, database_url
+
+
+FALLBACK_ANSWER = "Não tenho informações necessárias para responder sua pergunta."
+
 PROMPT_TEMPLATE = """
 CONTEXTO:
 {contexto}
@@ -25,5 +34,36 @@ PERGUNTA DO USUÁRIO:
 RESPONDA A "PERGUNTA DO USUÁRIO"
 """
 
-def search_prompt(question=None):
-    pass
+def _build_vector_store() -> PGVector:
+    return PGVector(
+        embeddings=create_embeddings(),
+        collection_name=collection_name(),
+        connection=database_url(),
+        use_jsonb=True,
+    )
+
+
+def _ask(question: str, vector_store: PGVector, llm) -> str:
+    question = question.strip()
+    if not question:
+        return "Digite uma pergunta."
+
+    results = vector_store.similarity_search_with_score(question, k=10)
+    context = "\n\n---\n\n".join(
+        document.page_content for document, _score in results
+    )
+    if not context:
+        return FALLBACK_ANSWER
+
+    prompt = PROMPT_TEMPLATE.format(contexto=context, pergunta=question)
+    response = llm.invoke(prompt)
+    content = response.content if hasattr(response, "content") else str(response)
+    return str(content).strip()
+
+
+def search_prompt(question: str | None = None) -> Callable[[str], str] | str:
+    """Cria a função de perguntas ou responde uma pergunta diretamente."""
+    vector_store = _build_vector_store()
+    llm = create_llm()
+    ask = lambda user_question: _ask(user_question, vector_store, llm)
+    return ask if question is None else ask(question)
